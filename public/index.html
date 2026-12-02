@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en" ng-app="linuxDash">
+    <head>
+        <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+        <title>Linux Dash : Simple, beautiful server monitoring web dashboard</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <meta name="description" content="Monitor your Linux server through a simple web dashboard. Open source and free!">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <!-- The two CDN links of the upstream page (Google Fonts, html5shim) are gone:
+             the dashboard must draw its first frame without reaching the network. -->
+        <link href="linuxDash.min.css" rel="stylesheet" type="text/css">
+    </head>
+    <body>
+
+        <nav-bar></nav-bar>
+
+        <!-- Templates Get Rendered Here -->
+        <div id="plugins" ng-view></div>
+
+        <!-- Keeps the dashboard readable for assistive tools and agents: the upstream
+             page has icon-only buttons and unlabelled canvases. -->
+        <script>
+        (function () {
+          function label(el, text) {
+            if (!el || el.getAttribute('aria-label')) return
+            el.setAttribute('aria-label', text)
+          }
+          function clean(text) {
+            return (text || '').replace(/[^\w\s%.,:/-]/g, '').trim()
+          }
+          function decorate() {
+            var buttons = document.querySelectorAll('.ld-top-bar-btn')
+            for (var i = 0; i < buttons.length; i += 1) {
+              var b = buttons[i]
+              if (b.classList.contains('minimize-btn')) label(b, 'Collapse or expand this panel')
+              else if (b.classList.contains('width-toggle-btn')) label(b, 'Widen or narrow this panel')
+              else if (b.classList.contains('refresh-btn')) label(b, 'Refresh this panel now')
+            }
+            var inputs = document.querySelectorAll('input.filter')
+            for (var j = 0; j < inputs.length; j += 1) {
+              if (!inputs[j].getAttribute('aria-label')) inputs[j].setAttribute('aria-label', 'Search rows')
+            }
+            var canvases = document.querySelectorAll('canvas.canvas')
+            for (var k = 0; k < canvases.length; k += 1) {
+              var canvas = canvases[k]
+              if (canvas.getAttribute('role')) continue
+              var plugin = canvas.closest('.plugin')
+              var heading = plugin && plugin.querySelector('.top-bar .heading')
+              canvas.setAttribute('role', 'img')
+              canvas.setAttribute('aria-label', clean(heading && heading.textContent) || 'Chart')
+            }
+          }
+          var pending = null
+          function schedule() {
+            if (pending) return
+            pending = setTimeout(function () { pending = null; decorate() }, 120)
+          }
+          document.addEventListener('DOMContentLoaded', function () {
+            decorate()
+            if (window.MutationObserver) {
+              new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true })
+            }
+          })
+        })();
+        </script>
+
+        <!-- WebSocket address shim, before linuxDash.min.js: the dashboard builds
+             ws://<host>:<port> from location, which on Dopame OS is http://acde.local
+             with no port, i.e. the static server. The backend listens on 3000. -->
+        <script>
+        (function () {
+          var Real = window.WebSocket;
+          if (!Real) return;
+          function Shim(url, protocols) {
+            var u;
+            try { u = new URL(url, location.href); } catch (e) { u = null; }
+            if (u && u.hostname === location.hostname && !u.port) {
+              u = new URL('ws://localhost:3000/');
+            }
+            return protocols === undefined ? new Real(u.href) : new Real(u.href, protocols);
+          }
+          Shim.prototype = Real.prototype;
+          ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED'].forEach(function (k) { Shim[k] = Real[k]; });
+          window.WebSocket = Shim;
+        })();
+        </script>
+
+        <!-- Javascript-->
+        <script src="linuxDash.min.js" type="text/javascript"></script>
+    </body>
+</html>
