@@ -3,6 +3,8 @@
 linux-dash（服务器监控面板）迁移为 Dopame OS 应用：装上就能用，核心面板的数据由后端直接读
 `/proc` 采集，页面与 WebSocket 全部由应用自身提供，不依赖外网、不套远程网页。
 
+![在 Ubuntu 22.04 上直接 `bun server.ts` 跑出来的真实数据，含底部四张新增卡片](docs/screenshot.png)
+
 ## 原项目
 
 - 上游：https://github.com/tariqbuilds/linux-dash

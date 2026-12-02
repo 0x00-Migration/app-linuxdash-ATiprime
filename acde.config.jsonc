@@ -4,7 +4,7 @@
   "type": "app",
   "id": "linuxdash",
   "label": "linux-dash",
-  "icon": "chart",
+  "icon": "dopame-chart",
   "entry": "/",
   "size": [1100, 760],
   "capabilities": {},
