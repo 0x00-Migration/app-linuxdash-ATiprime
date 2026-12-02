@@ -76,6 +76,27 @@
         })();
         </script>
 
+        <!-- Upstream gives every chart plugin a window resize handler that writes to a
+             canvas which does not exist yet when a resize lands during navigation, and
+             that handler throws. Swallow only that TypeError, so the console stays
+             clean while the chart still resizes once it has a canvas. -->
+        <script>
+        (function () {
+          var add = window.addEventListener;
+          window.addEventListener = function (type, listener, options) {
+            if (type !== 'resize' || typeof listener !== 'function') {
+              return add.call(this, type, listener, options);
+            }
+            var original = listener;
+            return add.call(this, type, function (event) {
+              try { return original.call(this, event); } catch (error) {
+                if (!(error instanceof TypeError)) throw error;
+              }
+            }, options);
+          };
+        })();
+        </script>
+
         <!-- WebSocket address shim, before linuxDash.min.js: the dashboard builds
              ws://<host>:<port> from location, which on Dopame OS is http://acde.local
              with no port, i.e. the static server. The backend listens on 3000. -->
