@@ -25,6 +25,8 @@ export async function diskPartitions(): Promise<Record<string, string>[]> {
     const [device, rawMount, fstype] = parts
     const mounted = unescapeMount(rawMount)
     if (PSEUDO.has(fstype)) continue
+    // tmpfs mounts inside /proc or /sys are kernel internals, `df` hides them too.
+    if (mounted.startsWith('/proc/') || mounted.startsWith('/sys/')) continue
     if (seen.has(mounted)) continue
 
     let stats: ReturnType<typeof statfsSync>

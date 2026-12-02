@@ -36,16 +36,16 @@ let previous: { at: number; counters: Map<string, DevCounters> } | null = null
 let lastRates: { down: Record<string, number>; up: Record<string, number> } = { down: {}, up: {} }
 
 async function sampleRates(): Promise<{ down: Record<string, number>; up: Record<string, number> }> {
+  if (!previous) {
+    // First request: wait a moment so the panel gets real numbers at once instead
+    // of an empty chart, then measure over the elapsed time below.
+    previous = { at: Date.now(), counters: await readNetDev() }
+    await sleep(450)
+  }
   const now = Date.now()
   const counters = await readNetDev()
-  if (!previous) {
-    // First request: take a second sample so the panel has numbers at once.
-    previous = { at: now, counters }
-    await sleep(350)
-    return sampleRates()
-  }
   const seconds = (now - previous.at) / 1000
-  if (seconds < 0.4) return lastRates
+  if (seconds < 0.3) return lastRates
   const down: Record<string, number> = {}
   const up: Record<string, number> = {}
   for (const [name, current] of counters) {
