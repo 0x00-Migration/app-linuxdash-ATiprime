@@ -113,7 +113,7 @@ acdev action linuxdash read_health '{}'   # 像总管 AI 一样调用声明的 a
 ```
 
 > `actions` 与 `acde:actions` 需要 acdev 1.2.3 及以上（SDK 已随仓库提交在 `.acde-sdk/`）；
-> 本地用 1.2.3 构建与验证，CI 用仓库里 pin 的版本跑 `check` + `build`，两边都通过。
+> 本地与 CI 都用 1.2.3 跑 `check` + `build`。
 
 ## 用了哪些 AI 工具
 

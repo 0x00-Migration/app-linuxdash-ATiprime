@@ -9,7 +9,7 @@
 | --- | --- | --- |
 | 打包与运行时 | Windows 11（本地开发机） | acdev 1.2.3（contract level 1）、Bun 1.4.5、Node 24.19.0 |
 | 真实内核数据 | Ubuntu 22.04.5，kernel 6.6.95 | Bun 1.3.3、Chrome 146 |
-| CI | GitHub Actions ubuntu-latest | 仓库里 pin 的 acdev 版本 |
+| CI | GitHub Actions ubuntu-latest | acdev 1.2.3（workflow 里 pin 的版本） |
 
 ## 1. 打包
 
@@ -98,5 +98,4 @@ Health Checks / Listening Ports / Disk Throughput / Trend 都有真实值，控�
 ## 6. 已知限制
 
 - 页面上的 Windows/macOS 场景没有 `/proc`，那几个面板只能空着；验收环境是 Linux。
-- `actions` 需要 acdev ≥ 1.2.3；仓库 CI 仍 pin 在 0.1.3（workflow 文件不在本次改动范围内），
-  但配置按 1.2.3 的 schema 校验，CI 的 `check` + `build` 同样通过。
+- `actions` 需要 acdev ≥ 1.2.3；CI 已 pin 到 1.2.3，和本地验证、打包用的是同一个版本。
