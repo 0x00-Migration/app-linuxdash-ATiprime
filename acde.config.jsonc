@@ -12,5 +12,5 @@
   "services": [],
   "requests": [],
   "schemes": [],
-  "backend": { "entry": "server.ts", "port": 3000, "files": ["vendor/linux-dash"] }
+  "backend": { "entry": "server.ts", "port": 3000 }
 }

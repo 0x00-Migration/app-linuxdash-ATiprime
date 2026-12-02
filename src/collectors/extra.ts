@@ -13,11 +13,16 @@ import { fileURLToPath } from 'node:url'
 const HERE = dirname(fileURLToPath(import.meta.url))
 
 function scriptPath(): string | null {
+  // `public/vendor/linux-dash` ships as `web/vendor/linux-dash`, next to the
+  // backend in a built package; the project copy is the fallback while developing.
   const candidates = [
+    join(HERE, '..', 'web', 'vendor', 'linux-dash', 'linux_json_api.sh'),
+    join(HERE, 'web', 'vendor', 'linux-dash', 'linux_json_api.sh'),
+    join(HERE, 'public', 'vendor', 'linux-dash', 'linux_json_api.sh'),
+    join(HERE, '..', 'public', 'vendor', 'linux-dash', 'linux_json_api.sh'),
     join(HERE, 'vendor', 'linux-dash', 'linux_json_api.sh'),
     join(HERE, '..', 'vendor', 'linux-dash', 'linux_json_api.sh'),
-    join(HERE, '..', '..', 'vendor', 'linux-dash', 'linux_json_api.sh'),
-    join(process.cwd(), 'vendor', 'linux-dash', 'linux_json_api.sh'),
+    join(process.cwd(), 'public', 'vendor', 'linux-dash', 'linux_json_api.sh'),
   ]
   return candidates.find((candidate) => existsSync(candidate)) ?? null
 }

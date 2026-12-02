@@ -1,6 +1,6 @@
 /** Network panels: per-interface counters and rates, addresses, connections, ARP. */
 import os from 'node:os'
-import { PROC, cached, readText, round } from './util.ts'
+import { PROC, cached, readText, round, sleep } from './util.ts'
 
 interface DevCounters {
   rx: number
@@ -39,8 +39,10 @@ async function sampleRates(): Promise<{ down: Record<string, number>; up: Record
   const now = Date.now()
   const counters = await readNetDev()
   if (!previous) {
+    // First request: take a second sample so the panel has numbers at once.
     previous = { at: now, counters }
-    return lastRates
+    await sleep(350)
+    return sampleRates()
   }
   const seconds = (now - previous.at) / 1000
   if (seconds < 0.4) return lastRates
@@ -74,19 +76,57 @@ function formatIpv4(hex: string): string {
   return [value & 0xff, (value >>> 8) & 0xff, (value >>> 16) & 0xff, (value >>> 24) & 0xff].join('.')
 }
 
-function formatAddress(hex: string): string {
-  if (hex.length === 8) {
-    const [address, port] = hex.split(':')
-    return `${formatIpv4(address)}:${Number.parseInt(port, 16)}`
+/** 32 hex chars: four 32-bit words, each stored little-endian. */
+function formatIpv6(hex: string): string {
+  const groups: string[] = []
+  for (let word = 0; word < 4; word += 1) {
+    const chunk = hex.slice(word * 8, word * 8 + 8)
+    if (chunk.length !== 8) return hex
+    const bytes = chunk.match(/../g) ?? []
+    const bigEndian = bytes.reverse().join('')
+    groups.push(bigEndian.slice(0, 4), bigEndian.slice(4, 8))
   }
-  // IPv6: keep it readable enough for a table
-  const [address, port] = hex.split(':')
-  const groups = address.match(/.{1,4}/g) ?? []
-  const swapped = groups
-    .map((group) => group.slice(2, 4) + group.slice(0, 2))
-    .join('')
-    .match(/.{1,4}/g) ?? []
-  return `[${swapped.join(':')}]:${Number.parseInt(port, 16)}`
+
+  const values = groups.map((group) => parseInt(group, 16))
+  let bestStart = -1
+  let bestLength = 0
+  let runStart = -1
+  let runLength = 0
+  values.forEach((value, index) => {
+    if (value === 0) {
+      if (runStart < 0) {
+        runStart = index
+        runLength = 1
+      } else {
+        runLength += 1
+      }
+    } else {
+      if (runLength > bestLength) {
+        bestStart = runStart
+        bestLength = runLength
+      }
+      runStart = -1
+      runLength = 0
+    }
+  })
+  if (runLength > bestLength) {
+    bestStart = runStart
+    bestLength = runLength
+  }
+
+  const parts = values.map((value) => value.toString(16))
+  if (bestLength < 2) return parts.join(':')
+  const head = parts.slice(0, bestStart).join(':')
+  const tail = parts.slice(bestStart + bestLength).join(':')
+  return `${head}::${tail}`
+}
+
+function formatAddress(hex: string): string {
+  const [address, portHex] = hex.split(':')
+  const port = Number.parseInt(portHex, 16)
+  if (address.length === 8) return `${formatIpv4(address)}:${port}`
+  if (address.length === 32) return `[${formatIpv6(address)}]:${port}`
+  return `${address}:${port}`
 }
 
 export const ipAddresses = cached(10_000, async (): Promise<Record<string, string>[]> => {

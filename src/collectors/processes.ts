@@ -54,7 +54,8 @@ async function describe(pid: number, comm: string): Promise<{ user: string; cmd:
   const uid = status?.match(/^Uid:\s+(\d+)/m)?.[1] ?? ''
   const names = await userNames()
   const cmdline = (await readText(`${PROC}/${pid}/cmdline`)) ?? ''
-  const cmd = cmdline.replace(/\0/g, ' ').trim() || comm
+  const full = cmdline.replace(/\0/g, ' ').trim() || comm
+  const cmd = full.length > 160 ? `${full.slice(0, 159)}…` : full
   return { user: names[uid] ?? (uid || 'unknown'), cmd }
 }
 

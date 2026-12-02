@@ -38,7 +38,7 @@ export async function memoryInfo(): Promise<Record<string, string> | Record<stri
   for (const line of text.split('\n')) {
     const index = line.indexOf(':')
     if (index <= 0) continue
-    info[line.slice(0, index).trim()] = line.slice(index + 1).replace(/\s+$/, '')
+    info[line.slice(0, index).trim()] = line.slice(index + 1).trim()
   }
   return info
 }

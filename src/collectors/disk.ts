@@ -35,10 +35,11 @@ export async function diskPartitions(): Promise<Record<string, string>[]> {
     }
     const blockSize = Number(stats.bsize) || 0
     const size = Number(stats.blocks) * blockSize
-    if (!size) continue
-    const free = Number(stats.bfree) * blockSize
-    const avail = Number(stats.bavail) * blockSize
-    const used = size - free
+    // Some fuse mounts answer -1 for blocks; there is nothing to show for them.
+    if (!(size > 0)) continue
+    const free = Math.max(0, Number(stats.bfree) * blockSize)
+    const avail = Math.max(0, Number(stats.bavail) * blockSize)
+    const used = Math.max(0, size - free)
     const usedPercent = used + avail > 0 ? Math.round((100 * used) / (used + avail)) : 0
 
     seen.add(mounted)
