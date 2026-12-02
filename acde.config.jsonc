@@ -4,7 +4,7 @@
   "type": "app",
   "id": "linuxdash",
   "label": "linux-dash",
-  "icon": "utilities-system-monitor",
+  "icon": "chart",
   "entry": "/",
   "size": [1100, 760],
   "capabilities": {},
@@ -12,5 +12,60 @@
   "services": [],
   "requests": [],
   "schemes": [],
-  "backend": { "entry": "server.ts", "port": 3000 }
+  "backend": { "entry": "server.ts", "port": 3000 },
+  // The operations the Dopame OS agent may ask of the dashboard. Each one is
+  // answered by public/index.html through `acde:actions`, and `acdev action
+  // linuxdash <name> '<json>'` calls the same handler.
+  "actions": [
+    {
+      "name": "read_metric",
+      "description": "Read one linux-dash module as JSON (cpu_utilization, current_ram, disk_partitions, cpu_intensive_processes, ip_addresses, ...). Use /api/modules for the full list.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "module": {
+            "type": "string",
+            "description": "A module name such as cpu_utilization or current_ram"
+          }
+        },
+        "required": ["module"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnly": true, "toolRisk": "readOnly" }
+    },
+    {
+      "name": "read_health",
+      "description": "Read the health checks: memory, load per core, fullest disk and swap, each with its threshold verdict (ok, warn, critical).",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+      "annotations": { "readOnly": true, "toolRisk": "readOnly" }
+    },
+    {
+      "name": "list_listening_ports",
+      "description": "List the listening TCP sockets with their bind address, port and owning process, like ss -ltnp.",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+      "annotations": { "readOnly": true, "toolRisk": "readOnly" }
+    },
+    {
+      "name": "switch_view",
+      "description": "Switch the dashboard to another section: system-status, basic-info, network, accounts or apps.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "view": {
+            "type": "string",
+            "enum": ["system-status", "basic-info", "network", "accounts", "apps"]
+          }
+        },
+        "required": ["view"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnly": false, "destructive": false, "toolRisk": "readOnly" }
+    },
+    {
+      "name": "refresh_view",
+      "description": "Ask every panel of the current section for a fresh reading now, instead of waiting for its refresh interval.",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+      "annotations": { "readOnly": true, "toolRisk": "readOnly" }
+    }
+  ]
 }

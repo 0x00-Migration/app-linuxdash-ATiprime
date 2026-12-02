@@ -23,6 +23,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { dirname, extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { collect, moduleNames } from './src/collectors/index.ts'
+import { live } from './src/collectors/live.ts'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PORT = 3000
@@ -133,6 +134,11 @@ async function route(method: string, rawUrl: string, socketSupport: boolean): Pr
   if (path === '/api/ping') return json(200, { ok: true, at: new Date().toISOString() })
 
   if (path === '/api/modules') return json(200, moduleNames)
+
+  // The three panels this app adds on top of upstream: alerts, ports, disk io.
+  if (path === '/api/live') {
+    return { status: 200, type: 'application/json; charset=utf-8', body: JSON.stringify(await live()) }
+  }
 
   if (path.startsWith('/api/module/')) {
     const name = path.slice('/api/module/'.length)

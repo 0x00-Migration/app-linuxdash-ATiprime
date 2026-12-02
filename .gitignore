@@ -1,3 +1,5 @@
 node_modules/
 .acde/
-.acde-sdk/
+dev.log
+dev.err
+shot-*.png

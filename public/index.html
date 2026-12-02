@@ -9,6 +9,7 @@
         <!-- The two CDN links of the upstream page (Google Fonts, html5shim) are gone:
              the dashboard must draw its first frame without reaching the network. -->
         <link href="linuxDash.min.css" rel="stylesheet" type="text/css">
+        <link href="extras.css" rel="stylesheet" type="text/css">
         <style>
           /* Upstream spreads a fixed-width panel evenly over every column, which the
              process tables push past the point where a cell still fits a word: the
@@ -30,9 +31,11 @@
         <div id="plugins" ng-view></div>
 
         <!-- Keeps the dashboard readable for assistive tools and agents: the upstream
-             page has icon-only buttons and unlabelled canvases. -->
+             page has icon-only buttons, unlabelled canvases and no landmarks. -->
         <script>
         (function () {
+          var headingSeq = 0;
+
           function label(el, text) {
             if (!el || el.getAttribute('aria-label')) return
             el.setAttribute('aria-label', text)
@@ -40,28 +43,86 @@
           function clean(text) {
             return (text || '').replace(/[^\w\s%.,:/-]/g, '').trim()
           }
-          function decorate() {
-            var buttons = document.querySelectorAll('.ld-top-bar-btn')
-            for (var i = 0; i < buttons.length; i += 1) {
-              var b = buttons[i]
-              if (b.classList.contains('minimize-btn')) label(b, 'Collapse or expand this panel')
-              else if (b.classList.contains('width-toggle-btn')) label(b, 'Widen or narrow this panel')
-              else if (b.classList.contains('refresh-btn')) label(b, 'Refresh this panel now')
+          function headingOf(plugin) {
+            var heading = plugin.querySelector('.top-bar .heading')
+            return clean(heading && heading.textContent)
+          }
+
+          function decorateNav() {
+            var bar = document.querySelector('nav-bar')
+            if (!bar) return
+            if (!bar.getAttribute('role')) {
+              bar.setAttribute('role', 'navigation')
+              bar.setAttribute('aria-label', 'Dashboard sections')
             }
-            var inputs = document.querySelectorAll('input.filter')
-            for (var j = 0; j < inputs.length; j += 1) {
-              if (!inputs[j].getAttribute('aria-label')) inputs[j].setAttribute('aria-label', 'Search rows')
-            }
-            var canvases = document.querySelectorAll('canvas.canvas')
-            for (var k = 0; k < canvases.length; k += 1) {
-              var canvas = canvases[k]
-              if (canvas.getAttribute('role')) continue
-              var plugin = canvas.closest('.plugin')
-              var heading = plugin && plugin.querySelector('.top-bar .heading')
-              canvas.setAttribute('role', 'img')
-              canvas.setAttribute('aria-label', clean(heading && heading.textContent) || 'Chart')
+            var links = bar.querySelectorAll('li a')
+            for (var i = 0; i < links.length; i += 1) {
+              var li = links[i].parentNode
+              if (li && li.className.indexOf('active') >= 0) links[i].setAttribute('aria-current', 'page')
+              else links[i].removeAttribute('aria-current')
             }
           }
+
+          function decoratePlugins() {
+            var plugins = document.querySelectorAll('.plugin')
+            for (var i = 0; i < plugins.length; i += 1) {
+              var plugin = plugins[i]
+              var name = headingOf(plugin)
+              if (name && !plugin.getAttribute('role')) {
+                plugin.setAttribute('role', 'region')
+                plugin.setAttribute('aria-label', name)
+              }
+              // Icon-only buttons: name them, and say what the collapse button does.
+              var buttons = plugin.querySelectorAll('.ld-top-bar-btn')
+              for (var j = 0; j < buttons.length; j += 1) {
+                var b = buttons[j]
+                if (b.classList.contains('minimize-btn')) {
+                  label(b, 'Collapse or expand ' + (name || 'this panel'))
+                  var collapsed = b.getAttribute('data-ld-collapsed') === '1'
+                  b.setAttribute('aria-expanded', collapsed ? 'false' : 'true')
+                } else if (b.classList.contains('width-toggle-btn')) {
+                  label(b, 'Widen or narrow ' + (name || 'this panel'))
+                } else if (b.classList.contains('refresh-btn')) {
+                  label(b, 'Refresh ' + (name || 'this panel') + ' now')
+                }
+              }
+              // Tables: a caption for the region, and column headers that read as headers.
+              var tables = plugin.querySelectorAll('table')
+              for (var t = 0; t < tables.length; t += 1) {
+                if (name && !tables[t].getAttribute('aria-label')) tables[t].setAttribute('aria-label', name)
+                var headers = tables[t].querySelectorAll('thead th')
+                for (var h = 0; h < headers.length; h += 1) headers[h].setAttribute('scope', 'col')
+              }
+              // Charts: a text alternative with the panel name.
+              var canvases = plugin.querySelectorAll('canvas.canvas')
+              for (var k = 0; k < canvases.length; k += 1) {
+                var canvas = canvases[k]
+                if (canvas.getAttribute('role')) continue
+                canvas.setAttribute('role', 'img')
+                canvas.setAttribute('aria-label', (name || 'Chart') + ' chart')
+              }
+              // Every panel heading gets an id so a region label can point at it.
+              var heading = plugin.querySelector('.top-bar .heading')
+              if (heading && !heading.id) {
+                headingSeq += 1
+                heading.id = 'ld-panel-' + headingSeq
+                if (plugin.getAttribute('aria-labelledby')) plugin.removeAttribute('aria-label')
+                plugin.setAttribute('aria-labelledby', heading.id)
+              }
+            }
+          }
+
+          function decorateInputs() {
+            var inputs = document.querySelectorAll('input.filter')
+            for (var i = 0; i < inputs.length; i += 1) label(inputs[i], 'Search rows')
+          }
+
+          function decorate() {
+            decorateNav()
+            decoratePlugins()
+            decorateInputs()
+          }
+
           var pending = null
           function schedule() {
             if (pending) return
@@ -72,6 +133,19 @@
             if (window.MutationObserver) {
               new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true })
             }
+            // A click on a nav link or a collapse button changes the tree; keep the
+            // state readable for whoever comes next.
+            document.addEventListener('click', function (event) {
+              var target = event.target
+              if (!target || !target.closest) return
+              var button = target.closest('.minimize-btn')
+              if (button) {
+                var now = button.getAttribute('data-ld-collapsed') === '1' ? '0' : '1'
+                button.setAttribute('data-ld-collapsed', now)
+                button.setAttribute('aria-expanded', now === '1' ? 'false' : 'true')
+              }
+              schedule()
+            }, true)
           })
         })();
         </script>
@@ -120,5 +194,60 @@
 
         <!-- Javascript-->
         <script src="linuxDash.min.js" type="text/javascript"></script>
+        <script src="extras.js" type="text/javascript"></script>
+
+        <!-- The operations an agent may ask of the dashboard, declared as `actions` in
+             acde.config.jsonc. `acde:actions` is a runtime module, so it is imported
+             dynamically: in a plain browser (and on a runtime without the module) the
+             dashboard still loads, it just offers no actions. -->
+        <script type="module">
+        const runtime = await import('acde:actions').then((module) => module.default ?? module, () => null);
+
+        if (runtime && typeof runtime.handle === 'function') {
+          const readLive = async () => {
+            const response = await fetch('/api/live', { cache: 'no-store' });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            return response.json();
+          };
+
+          const readModule = async (name) => {
+            const response = await fetch(`/api/module/${encodeURIComponent(name)}`, { cache: 'no-store' });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            return response.json();
+          };
+
+          runtime.handle('read_metric', async (args) => {
+            const name = String((args && args.module) || '').trim();
+            if (!name) return { error: { code: 'bad_request', message: 'module is required' } };
+            return { ok: true, output: { module: name, data: await readModule(name) } };
+          });
+
+          runtime.handle('read_health', async () => {
+            const live = await readLive();
+            return { ok: true, output: live.alerts };
+          });
+
+          runtime.handle('list_listening_ports', async () => {
+            const live = await readLive();
+            return { ok: true, output: { ports: live.ports } };
+          });
+
+          runtime.handle('switch_view', async (args) => {
+            const allowed = ['system-status', 'basic-info', 'network', 'accounts', 'apps'];
+            const view = String((args && args.view) || '').trim();
+            if (allowed.indexOf(view) < 0) {
+              return { error: { code: 'bad_request', message: `view must be one of ${allowed.join(', ')}` } };
+            }
+            location.hash = `#/${view}`;
+            return { ok: true, output: { view } };
+          });
+
+          runtime.handle('refresh_view', async () => {
+            const buttons = Array.prototype.slice.call(document.querySelectorAll('.refresh-btn'));
+            buttons.forEach((button) => button.click());
+            return { ok: true, output: { refreshed: buttons.length, view: location.hash.replace('#/', '') } };
+          });
+        }
+        </script>
     </body>
 </html>

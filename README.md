@@ -48,6 +48,50 @@ linux-dash（服务器监控面板）迁移为 Dopame OS 应用：装上就能�
 3. 点顶部导航 `system status / basic info / network / accounts / apps` → 对应分组的面板
    正常渲染，切回来仍继续刷新。
 4. `basic info` 里可对照 `free -m`、`df -h`、`top` 检查内存、磁盘、进程数字。
+5. 页面底部三张新增卡片（见「加分项」）每 4 秒自己刷新一次。
+
+## 加分项
+
+### 1. 总管 AI 能操作界面（无障碍）
+
+页面在运行时按面板标题自动补语义（`public/index.html` 里的 `decorate()`），不依赖改上游
+bundle：
+
+- `nav-bar` 变成 `role="navigation"` 导航地标，当前分组带 `aria-current="page"`；
+- 每个面板变成 `role="region"`，用面板标题（`aria-labelledby`）命名；
+- 图标按钮（收起/加宽/刷新）都有可读名字，收起按钮带 `aria-expanded` 并在点击时更新；
+- 图表 `canvas` 有 `role="img"` 与「面板名 + chart」的名字，表格有 `aria-label` 与
+  `th scope="col"`，搜索框有 `aria-label`；
+- 健康检查卡片是 `aria-live="polite"`，数值变化会被读出来。
+
+用 `acdev inspect` 看到的元素树与 `acdev act w1.x click` 的点击路径就是这套语义。
+
+### 2. 总管 AI 能调用声明的功能（5 个 action）
+
+声明在 `acde.config.jsonc` 的 `actions`，由 `public/index.html` 通过 `acde:actions`
+模块的 `handle()` 应答（动态 import，运行时没有该模块时页面照常工作）。
+
+| action | 作用 | 调用 |
+| --- | --- | --- |
+| `read_metric` | 读任意一个 linux-dash 模块（如 `cpu_utilization`） | `acdev action linuxdash read_metric '{"module":"current_ram"}'` |
+| `read_health` | 读内存/负载/磁盘/swap 的阈值判定 | `acdev action linuxdash read_health '{}'` |
+| `list_listening_ports` | 监听中的 TCP 端口 + 进程 | `acdev action linuxdash list_listening_ports '{}'` |
+| `switch_view` | 切到某个分组 | `acdev action linuxdash switch_view '{"view":"network"}'` |
+| `refresh_view` | 让当前分组所有面板立刻重取一次 | `acdev action linuxdash refresh_view '{}'` |
+
+前三个是 `readOnly`，`switch_view` 只改界面，`refresh_view` 不改变任何系统状态。
+
+### 3. 原项目没有的新功能（3 个，页面底部）
+
+上游 linux-dash 没有这三块，数据来自新增的 `src/collectors/live.ts` 与 `/api/live`：
+
+- **Health Checks**：内存使用率、每核 1 分钟负载、最满的挂载点、swap 使用率，
+  按 `85% / 95%`（负载 `1×/2×` 每核）给出 ok / warn / critical 结论；
+- **Listening Ports**：解析 `/proc/net/tcp{,6}` 的 LISTEN 状态，再用 `/proc/<pid>/fd`
+  的 socket inode 反查进程名，等价于 `ss -ltnp`；
+- **Disk Throughput**：`/proc/diskstats` 两次采样求差，按整盘给读/写 KB/s。
+
+三张卡片共用一次 `GET /api/live`，4 秒一轮，页面切到后台时暂停轮询。
 
 ## 开发与构建
 
@@ -56,10 +100,18 @@ acdev dev        # 打开窗口，改代码自动重建（需要 Bun 1.4+ 在 PA
 acdev check      # 配置与入口检查
 acdev build      # 产物在 .acde/：web/（页面）+ backend/server.js
 bun tools/probe.ts memory_info cpu_info   # 不需要窗口，直接打印每个模块的采集结果
+acdev action linuxdash read_health '{}'   # 像总管 AI 一样调用声明的 action
 ```
+
+> `actions` 与 `acde:actions` 需要 acdev 1.2.3 及以上（SDK 已随仓库提交在 `.acde-sdk/`）；
+> CI 与本地都用 1.2.3 构建。
 
 ## 用了哪些 AI 工具
 
 - 豆包（Doubao）办公模式 Agent：按 `MIGRATION-BRIEF.md` 完成结构改造、`server.ts` 与
   全部 `/proc` 采集器、前端垫片与无障碍补丁、README；并在 Linux 云主机上用
   `tools/probe.ts` 对照 `free -m` / `df -h` / `top` 校验采集结果。
+- 同一 Agent 在 Linux 云主机上用 Bun + headless 浏览器复核了五个分组的真实数据、
+  自动刷新与零控制台报错，并用平台适配层 `acde-listen.js` 验证了私有 unix socket 上
+  的 HTTP 与 WebSocket。
+

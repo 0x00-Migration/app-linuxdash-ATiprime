@@ -1,0 +1,118 @@
+/* The three extra panels. Same card language as the upstream dashboard, ten-pixel
+   type and a thin border, so they sit below it without looking bolted on. */
+.ldx-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 40px 24px;
+  box-sizing: border-box;
+}
+
+.ldx-card {
+  flex: 1 1 320px;
+  min-width: 280px;
+  background: #fff;
+  border: 1px solid #eee;
+  border-radius: 2px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  overflow: hidden;
+}
+
+.ldx-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid #f1f1f1;
+  background: #fbfbfb;
+}
+
+.ldx-title {
+  margin: 0;
+  font: 600 10px/1.4 Arial, sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(0, 0, 0, 0.7);
+}
+
+.ldx-status {
+  font: 10px/1.4 Arial, sans-serif;
+  color: rgba(0, 0, 0, 0.45);
+}
+
+.ldx-body {
+  padding: 6px 10px 10px;
+}
+
+.ldx-level {
+  margin: 4px 0 6px;
+  font: 600 11px/1.4 Arial, sans-serif;
+}
+
+.ldx-level-ok { color: #1b8a4b; }
+.ldx-level-warn { color: #a96600; }
+.ldx-level-critical { color: #c62828; }
+
+.ldx-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ldx-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 8px;
+  padding: 3px 0;
+  border-top: 1px solid #f6f6f6;
+  font: 10px/1.5 Arial, sans-serif;
+  color: rgba(0, 0, 0, 0.65);
+}
+
+.ldx-item:first-child { border-top: none; }
+
+.ldx-item-label { font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
+.ldx-item-value { text-align: right; font-weight: 600; }
+.ldx-item-detail { grid-column: 1 / -1; color: rgba(0, 0, 0, 0.45); }
+
+.ldx-item-warn .ldx-item-value { color: #a96600; }
+.ldx-item-critical .ldx-item-value { color: #c62828; }
+
+.ldx-table-wrap { max-height: 168px; overflow: auto; }
+
+.ldx-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font: 10px/1.6 Arial, sans-serif;
+  text-align: left;
+}
+
+.ldx-table th,
+.ldx-table td {
+  padding: 2px 4px;
+  border-bottom: 1px solid #f4f4f4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ldx-table th {
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: rgba(0, 0, 0, 0.55);
+}
+
+.ldx-table td { color: rgba(0, 0, 0, 0.7); }
+
+.ldx-empty {
+  margin: 6px 0 2px;
+  font: 10px/1.5 Arial, sans-serif;
+  color: rgba(0, 0, 0, 0.4);
+}
+
+@media (max-width: 900px) {
+  .ldx-strip { padding: 12px; }
+}
