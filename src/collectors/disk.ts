@@ -1,5 +1,5 @@
 /** Disk panels: partitions (`df`) and device io (`/proc/diskstats`). */
-import { statfsSync } from 'node:fs'
+import { statSync, statfsSync } from 'node:fs'
 import { PROC, humanSize, readText, round } from './util.ts'
 
 const PSEUDO = new Set([
@@ -28,6 +28,14 @@ export async function diskPartitions(): Promise<Record<string, string>[]> {
     // tmpfs mounts inside /proc or /sys are kernel internals, `df` hides them too.
     if (mounted.startsWith('/proc/') || mounted.startsWith('/sys/')) continue
     if (seen.has(mounted)) continue
+
+    // Bind-mounted files (`/etc/hosts`, `/etc/resolv.conf`, ...) are not
+    // partitions, and the twelve duplicates they add to the panel are noise.
+    try {
+      if (!statSync(mounted).isDirectory()) continue
+    } catch {
+      continue
+    }
 
     let stats: ReturnType<typeof statfsSync>
     try {

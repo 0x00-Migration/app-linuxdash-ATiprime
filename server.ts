@@ -9,15 +9,17 @@
  *    `{ "moduleName": ..., "output": "<json text>" }` and keeps pushing that module
  *    for the panels which only asked once (tables, key/value lists)
  *
- * The socket is created with `node:http`, so the same file runs on Bun and Node.js.
- * `listen(3000)` is rewritten by the platform to the app's private socket; no TCP
- * port is opened.
+ * The app runs on Bun in Dopame OS, so the socket is created with `Bun.serve()`;
+ * `Bun.serve` is what the runtime patches to listen on the app's private unix
+ * socket instead of TCP port 3000. Node.js needs no such patch but Bun's
+ * `node:http` drops the bytes written to an upgraded socket, so there the same
+ * routes run on `node:http` with hand-written WebSocket framing.
  */
-import { createServer } from 'node:http'
-import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { dirname, extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { collect, moduleNames } from './src/collectors/index.ts'
@@ -60,20 +62,23 @@ function resolveWebRoot(): string {
 
 const WEB = resolveWebRoot()
 
-function send(res: ServerResponse, status: number, body: string, type = 'text/plain; charset=utf-8'): void {
-  res.writeHead(status, {
-    'Content-Type': type,
-    'Content-Length': Buffer.byteLength(body),
-    'Cache-Control': 'no-store',
-  })
-  res.end(body)
+/* ------------------------------------------------------------- requests */
+
+interface Reply {
+  status: number
+  type: string
+  body: string | Uint8Array
 }
 
-function sendJson(res: ServerResponse, status: number, value: unknown): void {
-  send(res, status, JSON.stringify(value), 'application/json; charset=utf-8')
+function text(status: number, body: string): Reply {
+  return { status, type: 'text/plain; charset=utf-8', body }
 }
 
-async function serveStatic(pathname: string, res: ServerResponse): Promise<void> {
+function json(status: number, value: unknown): Reply {
+  return { status, type: 'application/json; charset=utf-8', body: JSON.stringify(value) }
+}
+
+async function serveStatic(pathname: string): Promise<Reply> {
   let rel = pathname
   try {
     rel = decodeURIComponent(pathname)
@@ -83,26 +88,19 @@ async function serveStatic(pathname: string, res: ServerResponse): Promise<void>
   if (rel === '/' || rel === '') rel = '/index.html'
 
   const file = normalize(join(WEB, rel))
-  if (!file.startsWith(WEB + sep)) {
-    send(res, 403, 'forbidden')
-    return
-  }
+  if (!file.startsWith(WEB + sep)) return text(403, 'forbidden')
 
   try {
     const info = await stat(file)
-    if (!info.isFile()) {
-      send(res, 404, 'not found')
-      return
-    }
+    if (!info.isFile()) return text(404, 'not found')
     const body = await readFile(file)
-    res.writeHead(200, {
-      'Content-Type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream',
-      'Content-Length': body.length,
-      'Cache-Control': 'no-store',
-    })
-    res.end(body)
+    return {
+      status: 200,
+      type: MIME[extname(file).toLowerCase()] ?? 'application/octet-stream',
+      body: new Uint8Array(body),
+    }
   } catch {
-    send(res, 404, 'not found')
+    return text(404, 'not found')
   }
 }
 
@@ -116,74 +114,167 @@ async function moduleJson(name: string): Promise<string> {
   }
 }
 
-async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  const url = new URL(req.url ?? '/', 'http://localhost')
+async function route(method: string, rawUrl: string, socketSupport: boolean): Promise<Reply> {
+  const url = new URL(rawUrl, 'http://localhost')
   const path = url.pathname
 
+  // `/websocket` is both the capability probe and — in the browser — the URL the
+  // upgrade itself arrives on, so a plain GET here only ever answers the probe.
   if (path === '/websocket' || path === '/websocket/') {
-    sendJson(res, 200, { websocket_support: true })
-    return
+    return json(200, { websocket_support: socketSupport })
   }
 
   if (path === '/server/' || path === '/server') {
     const name = (url.searchParams.get('module') ?? '').trim()
-    if (!name) {
-      sendJson(res, 400, { error: 'module is required', modules: moduleNames })
-      return
-    }
-    send(res, 200, await moduleJson(name), 'application/json; charset=utf-8')
-    return
+    if (!name) return json(400, { error: 'module is required', modules: moduleNames })
+    return { status: 200, type: 'application/json; charset=utf-8', body: await moduleJson(name) }
   }
 
-  if (path === '/api/ping') {
-    sendJson(res, 200, { ok: true, at: new Date().toISOString() })
-    return
-  }
+  if (path === '/api/ping') return json(200, { ok: true, at: new Date().toISOString() })
 
-  if (path === '/api/modules') {
-    sendJson(res, 200, moduleNames)
-    return
-  }
+  if (path === '/api/modules') return json(200, moduleNames)
 
   if (path.startsWith('/api/module/')) {
     const name = path.slice('/api/module/'.length)
-    send(res, 200, await moduleJson(name), 'application/json; charset=utf-8')
-    return
+    return { status: 200, type: 'application/json; charset=utf-8', body: await moduleJson(name) }
   }
 
-  if (req.method !== 'GET' && req.method !== 'HEAD') {
-    send(res, 405, 'method not allowed')
-    return
-  }
+  if (method !== 'GET' && method !== 'HEAD') return text(405, 'method not allowed')
 
-  await serveStatic(path, res)
+  return serveStatic(path)
 }
 
-/* ------------------------------------------------------------------ WebSocket */
+/* ------------------------------------------------------------- WebSocket */
+
+/**
+ * The panels which only ask once (tables, key/value lists) never re-request, so
+ * every subscription is re-pushed when it has been quiet for a while. Charts ask
+ * again on their own refresh rate, which just moves this deadline forward.
+ */
+const IDLE_PUSH_MS = 3500
+
+class Subscription {
+  readonly module: string
+  lastRequest = Date.now()
+
+  constructor(module: string) {
+    this.module = module
+  }
+}
+
+class Subscriptions {
+  private subs = new Map<string, Subscription>()
+  private timer: ReturnType<typeof setInterval> | null = null
+
+  constructor(private readonly deliver: (text: string) => void) {}
+
+  request(name: string): void {
+    const sub = this.subs.get(name)
+    if (sub) sub.lastRequest = Date.now()
+    else this.subs.set(name, new Subscription(name))
+    void this.push(name)
+  }
+
+  start(): void {
+    if (this.timer) return
+    this.timer = setInterval(() => this.tick(), 1000)
+    disklessTimer(this.timer)
+  }
+
+  stop(): void {
+    if (this.timer) clearInterval(this.timer)
+    this.timer = null
+    this.subs.clear()
+  }
+
+  private tick(): void {
+    const now = Date.now()
+    for (const sub of this.subs.values()) {
+      if (now - sub.lastRequest > IDLE_PUSH_MS) {
+        sub.lastRequest = now
+        void this.push(sub.module)
+      }
+    }
+  }
+
+  private async push(name: string): Promise<void> {
+    const output = await moduleJson(name)
+    this.deliver(JSON.stringify({ moduleName: name, output }))
+  }
+}
+
+function disklessTimer(timer: ReturnType<typeof setInterval>): void {
+  const unref = (timer as { unref?: () => void }).unref
+  if (typeof unref === 'function') unref.call(timer)
+}
+
+/* ------------------------------------------------- Bun (Dopame OS runtime) */
+
+type BunSocket = {
+  data: { subs: Subscriptions; open: boolean }
+  send(text: string): void
+  close(): void
+}
+
+/** `Bun.serve` — the runtime rewrites its port to the app's private socket. */
+function startOnBun(bun: any): void {
+  const server = bun.serve({
+    port: PORT,
+    fetch(req: Request, srv: any) {
+      if (req.headers.get('upgrade')?.toLowerCase() === 'websocket') {
+        const upgraded = srv.upgrade(req, {
+          data: { open: true, subs: null as unknown as Subscriptions },
+        })
+        if (upgraded) return undefined
+        return new Response('websocket upgrade failed', { status: 400 })
+      }
+      return route(req.method, new URL(req.url).pathname + new URL(req.url).search, true).then(
+        (reply) => new Response(reply.body, { status: reply.status, headers: { 'Content-Type': reply.type, 'Cache-Control': 'no-store' } }),
+      )
+    },
+    websocket: {
+      open(ws: BunSocket) {
+        ws.data.open = true
+        ws.data.subs = new Subscriptions((t) => {
+          try {
+            ws.send(t)
+          } catch {
+            /* connection already gone */
+          }
+        })
+        ws.data.subs.start()
+      },
+      message(ws: BunSocket, message: string | Buffer) {
+        const name = (typeof message === 'string' ? message : message.toString('utf8')).trim()
+        if (name) ws.data.subs.request(name)
+      },
+      close(ws: BunSocket) {
+        ws.data.open = false
+        ws.data.subs?.stop()
+      },
+    },
+  })
+  console.log(`[linuxdash] bun.serve on port ${PORT}, pages from ${WEB}${server ? '' : ''}`)
+}
+
+/* ------------------------------------------------------- Node.js fallback */
 
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 
-interface Subscription {
-  module: string
-  lastRequest: number
-}
-
-class WsConnection {
-  socket: import('node:net').Socket
-  buffer: Buffer = Buffer.alloc(0)
-  subs = new Map<string, Subscription>()
-  fragments: Buffer[] = []
-  closed = false
-  private timer: NodeJS.Timeout
+class NodeSocket {
+  private socket: import('node:net').Socket
+  private buffer: Buffer = Buffer.alloc(0)
+  private fragments: Buffer[] = []
+  private closed = false
+  readonly subs: Subscriptions
 
   constructor(socket: import('node:net').Socket) {
     this.socket = socket
+    this.subs = new Subscriptions((t) => this.sendText(t))
     socket.on('data', (chunk: Buffer) => this.onData(chunk))
     socket.on('error', () => this.close())
     socket.on('close', () => this.close())
-    // Panels that ask once (tables, key/value lists) get refreshed from here.
-    this.timer = setInterval(() => this.tick(), 1000)
-    if (typeof this.timer.unref === 'function') this.timer.unref()
+    this.subs.start()
   }
 
   private onData(chunk: Buffer): void {
@@ -191,14 +282,13 @@ class WsConnection {
     for (;;) {
       const message = this.readFrame()
       if (message === null) break
-      if (message.opcode === 0x1) this.onText(message.payload.toString('utf8'))
-      else if (message.opcode === 0x8) {
+      if (message.opcode === 0x1) {
+        const name = message.payload.toString('utf8').trim()
+        if (name) this.subs.request(name)
+      } else if (message.opcode === 0x8) {
         this.close()
         return
       } else if (message.opcode === 0x9) this.write(0xa, message.payload)
-      else if (message.opcode === 0xa) {
-        /* pong */
-      }
     }
   }
 
@@ -250,33 +340,6 @@ class WsConnection {
     return { opcode, payload }
   }
 
-  private onText(text: string): void {
-    const name = text.trim()
-    if (!name) return
-    const sub = this.subs.get(name)
-    if (sub) sub.lastRequest = Date.now()
-    else this.subs.set(name, { module: name, lastRequest: Date.now() })
-    void this.push(name)
-  }
-
-  private async push(name: string): Promise<void> {
-    const output = await moduleJson(name)
-    if (this.closed) return
-    this.sendText(JSON.stringify({ moduleName: name, output }))
-  }
-
-  private tick(): void {
-    if (this.closed) return
-    const now = Date.now()
-    for (const sub of this.subs.values()) {
-      // Charts re-ask on their own refresh rate; only the one-shot panels need this.
-      if (now - sub.lastRequest > 3500) {
-        sub.lastRequest = now
-        void this.push(sub.module)
-      }
-    }
-  }
-
   sendText(text: string): void {
     this.write(0x1, Buffer.from(text, 'utf8'))
   }
@@ -309,7 +372,7 @@ class WsConnection {
   close(): void {
     if (this.closed) return
     this.closed = true
-    clearInterval(this.timer)
+    this.subs.stop()
     try {
       this.socket.destroy()
     } catch {
@@ -318,40 +381,55 @@ class WsConnection {
   }
 }
 
-function handleUpgrade(req: IncomingMessage, socket: import('node:net').Socket): void {
-  const key = req.headers['sec-websocket-key']
-  if (typeof key !== 'string' || key.length === 0) {
-    socket.end('HTTP/1.1 400 Bad Request\r\n\r\n')
-    return
-  }
-  const accept = createHash('sha1').update(key + GUID).digest('base64')
-  socket.write(
-    'HTTP/1.1 101 Switching Protocols\r\n' +
-      'Upgrade: websocket\r\n' +
-      'Connection: Upgrade\r\n' +
-      `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
-  )
-  new WsConnection(socket)
+function startOnNode(): void {
+  const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    route(req.method ?? 'GET', req.url ?? '/', true)
+      .then((reply) => {
+        res.writeHead(reply.status, {
+          'Content-Type': reply.type,
+          'Content-Length': typeof reply.body === 'string' ? Buffer.byteLength(reply.body) : reply.body.length,
+          'Cache-Control': 'no-store',
+        })
+        res.end(reply.body)
+      })
+      .catch((error: unknown) => {
+        try {
+          const body = `internal error: ${error instanceof Error ? error.message : String(error)}`
+          res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' })
+          res.end(body)
+        } catch {
+          /* response already gone */
+        }
+      })
+  })
+
+  server.on('upgrade', (req: IncomingMessage, socket: import('node:net').Socket) => {
+    const key = req.headers['sec-websocket-key']
+    if (typeof key !== 'string' || key.length === 0) {
+      socket.end('HTTP/1.1 400 Bad Request\r\n\r\n')
+      return
+    }
+    const accept = createHash('sha1').update(key + GUID).digest('base64')
+    socket.write(
+      'HTTP/1.1 101 Switching Protocols\r\n' +
+        'Upgrade: websocket\r\n' +
+        'Connection: Upgrade\r\n' +
+        `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    )
+    new NodeSocket(socket)
+  })
+
+  server.on('error', (error: NodeJS.ErrnoException) => {
+    console.error('[linuxdash] server error', error.message)
+  })
+
+  server.listen(PORT, () => {
+    console.log(`[linuxdash] node:http on port ${PORT}, pages from ${WEB}`)
+  })
 }
 
-/* ---------------------------------------------------------------------- server */
+/* ------------------------------------------------------------------ start */
 
-const server = createServer((req, res) => {
-  handle(req, res).catch((error: unknown) => {
-    try {
-      send(res, 500, `internal error: ${error instanceof Error ? error.message : String(error)}`)
-    } catch {
-      /* response already gone */
-    }
-  })
-})
-
-server.on('upgrade', (req, socket) => handleUpgrade(req, socket as import('node:net').Socket))
-
-server.on('error', (error: NodeJS.ErrnoException) => {
-  console.error('[linuxdash] server error', error.message)
-})
-
-server.listen(PORT, () => {
-  console.log(`[linuxdash] listening on ${PORT}, pages from ${WEB}`)
-})
+const runtime = (globalThis as { Bun?: { serve?: unknown } }).Bun
+if (runtime && typeof runtime.serve === 'function') startOnBun(runtime)
+else startOnNode()

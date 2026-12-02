@@ -9,6 +9,18 @@
         <!-- The two CDN links of the upstream page (Google Fonts, html5shim) are gone:
              the dashboard must draw its first frame without reaching the network. -->
         <link href="linuxDash.min.css" rel="stylesheet" type="text/css">
+        <style>
+          /* Upstream spreads a fixed-width panel evenly over every column, which the
+             process tables push past the point where a cell still fits a word: the
+             command wrapped one letter per line. Keep rows on a single line and end
+             long values with an ellipsis instead. */
+          .table-data-plugin td,
+          .table-data-plugin th {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+          }
+        </style>
     </head>
     <body>
 
