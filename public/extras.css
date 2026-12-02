@@ -116,3 +116,39 @@
 @media (max-width: 900px) {
   .ldx-strip { padding: 12px; }
 }
+
+.ldx-trend {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ldx-trend-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ldx-trend-label {
+  width: 46px;
+  flex: none;
+  font: 600 10px/1.4 Arial, sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(0, 0, 0, 0.55);
+}
+
+.ldx-spark {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 34px;
+  display: block;
+}
+
+.ldx-trend-value {
+  width: 38px;
+  flex: none;
+  text-align: right;
+  font: 10px/1.4 Arial, sans-serif;
+  color: rgba(0, 0, 0, 0.7);
+}

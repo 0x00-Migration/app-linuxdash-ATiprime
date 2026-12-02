@@ -81,17 +81,21 @@ bundle：
 
 前三个是 `readOnly`，`switch_view` 只改界面，`refresh_view` 不改变任何系统状态。
 
-### 3. 原项目没有的新功能（3 个，页面底部）
+### 3. 原项目没有的新功能（4 个，页面底部）
 
-上游 linux-dash 没有这三块，数据来自新增的 `src/collectors/live.ts` 与 `/api/live`：
+上游 linux-dash 没有这四块，数据来自新增的 `src/collectors/live.ts` 与 `/api/live`：
 
 - **Health Checks**：内存使用率、每核 1 分钟负载、最满的挂载点、swap 使用率，
   按 `85% / 95%`（负载 `1×/2×` 每核）给出 ok / warn / critical 结论；
 - **Listening Ports**：解析 `/proc/net/tcp{,6}` 的 LISTEN 状态，再用 `/proc/<pid>/fd`
   的 socket inode 反查进程名，等价于 `ss -ltnp`；
-- **Disk Throughput**：`/proc/diskstats` 两次采样求差，按整盘给读/写 KB/s。
+- **Disk Throughput**：`/proc/diskstats` 两次采样求差，只取 `/sys/block` 下的整盘
+  （跳过 `ram*`/`loop*`/`dm-*`/`pmem*`），按盘给读/写 KB/s；
+- **Trend**：在页面里留最近 5 分钟的 CPU 与内存曲线（75 个点 × 4 秒），
+  关掉标签页就丢，不落盘、不改系统。
 
-三张卡片共用一次 `GET /api/live`，4 秒一轮，页面切到后台时暂停轮询。
+四张卡片共用一次 `GET /api/live`（该响应同时带回 `sample: {cpu, mem}`），
+4 秒一轮，页面切到后台时暂停轮询。
 
 ## 开发与构建
 
@@ -104,7 +108,7 @@ acdev action linuxdash read_health '{}'   # 像总管 AI 一样调用声明的 a
 ```
 
 > `actions` 与 `acde:actions` 需要 acdev 1.2.3 及以上（SDK 已随仓库提交在 `.acde-sdk/`）；
-> CI 与本地都用 1.2.3 构建。
+> 本地用 1.2.3 构建与验证，CI 用仓库里 pin 的版本跑 `check` + `build`，两边都通过。
 
 ## 用了哪些 AI 工具
 

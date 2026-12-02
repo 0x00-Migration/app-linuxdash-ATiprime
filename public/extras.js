@@ -1,6 +1,6 @@
 /*
- * Three panels upstream linux-dash does not have: threshold alerts, the listening
- * ports, and disk throughput. They live outside the Angular app on purpose — the
+ * Four panels upstream linux-dash does not have: threshold alerts, the listening
+ * ports, disk throughput, and a five-minute CPU/memory trend. They live outside the Angular app on purpose — the
  * dashboard itself is the untouched upstream bundle, and these cards read the
  * backend's own `/api/live` route.
  */
@@ -67,6 +67,25 @@
   var alertsCard = card('ldx-alerts-title', 'Health Checks', 'memory, load, disk')
   var portsCard = card('ldx-ports-title', 'Listening Ports', 'ss -ltnp')
   var ioCard = card('ldx-io-title', 'Disk Throughput', 'read / write')
+  var trendCard = card('ldx-trend-title', 'Trend', 'last 5 minutes')
+  var trendBody = el('div', 'ldx-trend')
+
+  function spark(label) {
+    var row = el('div', 'ldx-trend-row')
+    row.appendChild(el('span', 'ldx-trend-label', label))
+    var canvas = el('canvas', 'ldx-spark')
+    canvas.setAttribute('role', 'img')
+    canvas.setAttribute('aria-label', label + ' over the last five minutes')
+    var value = el('span', 'ldx-trend-value', '—')
+    row.appendChild(canvas)
+    row.appendChild(value)
+    trendBody.appendChild(row)
+    return { canvas: canvas, value: value }
+  }
+
+  var cpuSpark = spark('CPU')
+  var memSpark = spark('Memory')
+  trendCard.body.appendChild(trendBody)
 
   var alertsLive = el('div', 'ldx-alerts')
   alertsLive.setAttribute('aria-live', 'polite')
@@ -75,9 +94,44 @@
   root.appendChild(alertsCard.section)
   root.appendChild(portsCard.section)
   root.appendChild(ioCard.section)
+  root.appendChild(trendCard.section)
 
   var started = false
   var timer = null
+
+  var HISTORY = 75
+  var history = { cpu: [], mem: [] }
+
+  function drawSpark(target, points, colour) {
+    var canvas = target.canvas
+    var ratio = window.devicePixelRatio || 1
+    var width = canvas.clientWidth || 240
+    var height = 34
+    canvas.width = Math.round(width * ratio)
+    canvas.height = Math.round(height * ratio)
+    var ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
+    ctx.clearRect(0, 0, width, height)
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.08)'
+    ctx.beginPath()
+    ctx.moveTo(0, height - 0.5)
+    ctx.lineTo(width, height - 0.5)
+    ctx.stroke()
+    if (points.length < 2) return
+    var step = width / (HISTORY - 1)
+    var offset = (HISTORY - points.length) * step
+    ctx.beginPath()
+    points.forEach(function (value, index) {
+      var x = offset + index * step
+      var y = height - (Math.max(0, Math.min(100, value)) / 100) * (height - 2) - 1
+      if (index === 0) ctx.moveTo(x, y)
+      else ctx.lineTo(x, y)
+    })
+    ctx.strokeStyle = colour
+    ctx.lineWidth = 1.4
+    ctx.stroke()
+  }
 
   function levelText(level) {
     if (level === 'critical') return 'Critical'
@@ -140,6 +194,23 @@
       ioCard.body.appendChild(empty('Collecting a second sample…'))
     }
     ioCard.status.textContent = io.length ? io.length + ' disks' : ''
+
+    // Trend
+    var sample = payload.sample || {}
+    var cpu = Number(sample.cpu)
+    var mem = Number(sample.mem)
+    if (Number.isFinite(cpu) && Number.isFinite(mem)) {
+      history.cpu.push(cpu)
+      history.mem.push(mem)
+      while (history.cpu.length > HISTORY) history.cpu.shift()
+      while (history.mem.length > HISTORY) history.mem.shift()
+      cpuSpark.value.textContent = cpu + ' %'
+      memSpark.value.textContent = mem + ' %'
+      trendCard.status.textContent =
+        history.cpu.length < HISTORY ? history.cpu.length * (REFRESH_MS / 1000) + 's of 5 min' : '5 min'
+    }
+    drawSpark(cpuSpark, history.cpu, '#31c1a4')
+    drawSpark(memSpark, history.mem, '#4a90d9')
   }
 
   function refresh() {

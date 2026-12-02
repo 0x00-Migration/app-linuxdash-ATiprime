@@ -4,6 +4,8 @@
  * `/api/live` and drawn by `public/extras.js`.
  */
 import { existsSync } from 'node:fs'
+import { cpuUtilization } from './cpu.ts'
+import { currentRam } from './memory.ts'
 import { readdir, readlink } from 'node:fs/promises'
 import { PROC, SYS, humanSize, readText, round } from './util.ts'
 import { diskPartitions } from './disk.ts'
@@ -259,6 +261,8 @@ export async function diskIo(): Promise<IoRow[]> {
 
   const rows: IoRow[] = []
   for (const [device, counters] of current) {
+    // ram/loop/dm/md devices are kernel bookkeeping, not real disks
+    if (/^(ram|loop|zram|dm-|sr|md|pmem)/.test(device)) continue
     const old = before.values.get(device)
     if (!old) continue
     const readKbps = Math.max(0, (counters.read - old.read) / 1024 / seconds)
@@ -276,7 +280,22 @@ export async function diskIo(): Promise<IoRow[]> {
 
 /* ------------------------------------------------------------------ aggregate */
 
-export async function live(): Promise<{ at: string; alerts: AlertReport; ports: PortRow[]; io: IoRow[] }> {
-  const [alertReport, ports, io] = await Promise.all([alerts(), listeningPorts(), diskIo()])
-  return { at: new Date().toISOString(), alerts: alertReport, ports, io }
+export async function live(): Promise<{
+  at: string
+  alerts: AlertReport
+  ports: PortRow[]
+  io: IoRow[]
+  sample: { cpu: number; mem: number }
+}> {
+  const [alertReport, ports, io, cpu, ram] = await Promise.all([
+    alerts(),
+    listeningPorts(),
+    diskIo(),
+    cpuUtilization(),
+    currentRam(),
+  ])
+  const total = Number(ram.total ?? 0)
+  const used = Number(ram.used ?? 0)
+  const mem = total > 0 ? Math.round((used / total) * 100) : 0
+  return { at: new Date().toISOString(), alerts: alertReport, ports, io, sample: { cpu: Math.round(cpu), mem } }
 }
