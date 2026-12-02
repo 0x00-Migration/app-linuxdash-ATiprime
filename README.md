@@ -101,6 +101,8 @@ bundle：
 
 ## 开发与构建
 
+每一项的实测结果、命令与输出都记在 [`docs/VERIFICATION.md`](docs/VERIFICATION.md)。
+
 ```sh
 acdev dev        # 打开窗口，改代码自动重建（需要 Bun 1.4+ 在 PATH 上）
 acdev check      # 配置与入口检查
